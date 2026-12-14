@@ -1,0 +1,89 @@
+.auth-mode-tabs {
+  display: flex;
+  gap: 4px;
+  background: #f3f2ef;
+  padding: 4px;
+  border-radius: 12px;
+  margin: 20px 0 26px;
+}
+.auth-mode-tabs button {
+  flex: 1;
+  padding: 11px 8px;
+  font-size: 12px;
+  color: #77736a;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+.auth-mode-tabs button[aria-pressed="true"] {
+  color: #34382b;
+  background: white;
+  box-shadow: 0 2px 7px #24291d0a;
+  font-weight: 600;
+}
+.password-input {
+  position: relative;
+}
+.password-input input {
+  padding-right: 42px;
+}
+.password-visibility {
+  position: absolute;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  width: 32px;
+  border: none;
+  background: transparent;
+  color: #888b80;
+  cursor: pointer;
+}
+.password-setup-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 36px 20px;
+  background:
+    radial-gradient(ellipse at 20% 10%, #eef1e7, transparent 60%), #faf9f6;
+}
+.login-card.password-setup-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 38px;
+  border: 1px solid #e7e8df;
+  border-radius: 24px;
+  background: white;
+  box-shadow: 0 18px 80px #3d4d2410;
+}
+.password-setup-card h1 {
+  font-size: 27px;
+  margin: 16px 0 10px;
+  letter-spacing: -0.7px;
+}
+.password-setup-card .card-intro {
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.password-setup-card .card-intro strong {
+  font-weight: 500;
+}
+.password-setup-card .primary-button {
+  margin-top: 20px;
+}
+.auth-switch-link {
+  display: block;
+  margin: 22px auto 0;
+  padding: 6px;
+  color: #6f775a;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+@media (max-width: 480px) {
+  .login-card.password-setup-card {
+    padding: 28px 24px;
+  }
+}
