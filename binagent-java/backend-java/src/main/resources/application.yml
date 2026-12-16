@@ -1,0 +1,82 @@
+server:
+  port: 8000
+
+spring:
+  application:
+    name: binagent-backend
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:127.0.0.1}:${POSTGRES_PORT:5432}/${POSTGRES_DB:binagent}?stringtype=unspecified
+    username: ${POSTGRES_USER:binagent}
+    password: ${POSTGRES_PASSWORD:binagent_dev_pwd}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      timeout: 500ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:binagent}
+    password: ${RABBITMQ_PASS:binagent_dev_pwd}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 34MB
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+binagent:
+  environment: ${BINAGENT_ENV:development}
+  secret-key: ${BINAGENT_SECRET_KEY:dev-only-change-me-at-least-32-chars-long-secret}
+  allowed-origins:
+    - http://127.0.0.1:5173
+    - http://localhost:5173
+  cookie-name: binagent_session
+  cookie-secure: false
+  session-seconds: 604800
+  mail-mode: ${BINAGENT_MAIL_MODE:outbox}
+  outbox-dir: .local/outbox
+  rate-limit:
+    enabled: ${BINAGENT_RATE_LIMIT_ENABLED:true}
+    max-requests: 5
+    window-seconds: 60
+  generation:
+    enabled: ${BINAGENT_GENERATION_ENABLED:true}
+    paused: false
+    max-pending-per-user: 3
+    prompt-pe-enabled: true
+    context-enabled: true
+    intent-analysis-enabled: ${BINAGENT_INTENT_ENABLED:false}
+    watermark-enabled: true
+    fast-mode-available: true
+  deepseek:
+    api-key: ${DEEPSEEK_API_KEY:}
+    model: deepseek-flash
+    timeout-seconds: 30
+  minio:
+    enabled: ${BINAGENT_MINIO_ENABLED:false}
+    endpoint: http://${MINIO_HOST:127.0.0.1}:9000
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket: binagent-attachments
+  rabbitmq:
+    enabled: ${BINAGENT_RABBITMQ_ENABLED:true}
+    exchange: binagent.generation
+    job-queue: binagent.generation.jobs
+    job-routing-key: job.created
+    event-queue: binagent.generation.events
+    event-routing-key: job.event

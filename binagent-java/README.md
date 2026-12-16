@@ -1,0 +1,72 @@
+# BinAgent (Java + Python 双后端架构版)
+
+将原全栈 Python/FastAPI 版 BinAgent 重构为 **Spring Boot 3 (Java 21) 业务后端 + Python GPU Worker** 双后端架构，保留原有 React 前端契约与 PostgreSQL 队列性能优势，同时引入高并发工程组件（Redis Lua、Transactional Outbox + RabbitMQ、MinIO、SSE）。
+
+---
+
+## 一、目录结构与低耦合设计
+
+```text
+binagent-java/
+├── compose.yaml                  # PostgreSQL 17 + Redis 7 + RabbitMQ 3 + MinIO
+├── backend-java/                 # Spring Boot 3 + MyBatis-Plus + Flyway 业务后端
+│   ├── pom.xml
+│   └── src/main/
+│       ├── resources/
+│       │   ├── application.yml
+│       │   ├── db/migration/     # V1 10张业务表+Outbox表, V2 队列条件部分索引
+│       │   └── mapper/           # ChatJobMapper.xml（部分索引字面量谓词查询）
+│       └── java/com/binagent/
+│           ├── config/           # 属性配置、SecurityFilterChain、RabbitMQ、MyBatis-Plus
+│           ├── common/           # 统一异常、CryptoUtils(Argon2id/HMAC)、Redis Lua 限流
+│           ├── auth/             # 无状态 HttpOnly Cookie 鉴权、注册/登录/重置密码
+│           ├── storage/          # AttachmentStorage 抽象（DB BYTEA / MinIO 可插拔）
+│           ├── moderation/       # TextModerator 审核接口（默认仅检查空字符，未接入审核服务）
+│           ├── intent/           # DeepSeek 意图路由 + 原子需求快照归并引擎
+│           ├── chat/             # 会话、幂等防重、配额行锁、排位查询、图像预处理
+│           ├── mq/               # Transactional Outbox 发布器 + SSE 实时推送中心
+│           └── health/           # DB + Redis 就绪检查
+└── worker-python/                # 轻量 RabbitMQ 桥接层，复用原 MiniMax H3 / PE / 水印引擎
+    ├── generation_runtime.py  # 复用原项目依赖，持有 Linux 单例锁，返回实际领取的任务 ID
+    └── mq_worker.py
+```
+
+**低耦合体现在哪？**
+1. **存储解耦**（`AttachmentStorage`）：通过 `@ConditionalOnProperty("binagent.minio.enabled")` 在 PostgreSQL `BYTEA` 和 MinIO 对象存储之间无缝切换，业务层 `ChatService` 不感知底层存储介质。
+2. **异步通知解耦**（`OutboxPublisher` + `JobSseRegistry`）：`ChatService` 只管在事务内写 `outbox_events`，不直接耦合 RabbitMQ 发送与异常重试逻辑。
+3. **推理完全隔离**（`worker-python/mq_worker.py`）：Java 端不碰任何 PyTorch/GPU 依赖；Python 端专注消费任务、管理 GPU 独占锁、PE 扩写、MiniMax H3 推理和 TrustMark 水印回读校验。
+
+---
+
+## 二、简历要点与代码 1:1 映射（面试可解释性速查）
+
+| 简历描述 | 对应代码位置 | 核心设计细节 |
+| :--- | :--- | :--- |
+| **Spring Boot + Python 双后端解耦架构** | `backend-java/` + `worker-python/mq_worker.py` | Java 负责鉴权、限流、意图路由与状态机；Python Worker 消费 RabbitMQ 并执行 GPU 推理，Web 副本不持 GPU 资源。 |
+| **账号级并发配额限流 & Redis 限流** | `RateLimiterService.java` + `ChatService.saveGenerationTurn` | 入口走 Redis Lua 原子固定窗口限流；入队事务内先对 `users` 行 `SELECT ... FOR UPDATE` 串行化同一账号跨对话并发，再统计 `queued/processing` 上限。 |
+| **幂等防重** | `V1__init_schema.sql` (`uq_message_client_id`) + `ChatController` + `ChatService.existingTurnInTx` | 前端传固定 `client_message_id`；外部审核/LLM 前先只读判重，事务内锁 `conversations` 行二次判重，DB 唯一约束兜底。 |
+| **PostgreSQL 部分索引调优 & 防 Generic Plan 失效** | `V2__queue_partial_indexes.sql` + `ChatJobMapper.xml` | 针对 `queued`/`processing` 建部分索引；XML 内使用字面量 `status = 'queued'` 规避 `pgjdbc` `prepareThreshold=5` 切换 Generic Plan 后索引失效。 |
+| **Transactional Outbox + RabbitMQ 可靠投递** | `ChatService` + `OutboxPublisher.java` + `RabbitMqConfig.java` | 任务与 `outbox_events` 同事务落库，每 250 ms 调度一次，每批最多 50 条。逐条以独立事务和 FOR UPDATE SKIP LOCKED 领取，确认 ACK 且未退回后标记 SENT。允许重复通知。 |
+| **SSE 实时推送** | `ChatController.streamJobEvents` + `JobSseRegistry.java` | 客户端订阅 `/api/generation/jobs/{id}/events`，Worker 完成后经 `binagent.generation.events` 队列通知 Java `SseEmitter` 实时推送。 |
+| **意图路由与防分支串台快照** | `DeepSeekIntentClient.java` + `RequirementEngine.java` | 外部调用 DeepSeek（严格在事务外），校验变更的 `evidence` 必须逐字出现在用户输入中，按图片版本保存不可变 `requirements` 快照。 |
+| **私有图片安全缓存与存储抽象** | `AuthSessionFilter.java` + `ChatController.serveAttachment` + `storage/` | HttpOnly Cookie 鉴权无缝兼容浏览器原生 `<img>` 请求，结合 `ETag` / `304 Not Modified` 与去 EXIF 缩略图。 |
+
+---
+
+## 三、无 Docker 测试
+
+在项目根目录执行。Java 需要 JDK 21、Maven 3.9，首次运行需要下载依赖。Python 模拟测试只使用标准库。
+
+```sh
+mvn -f backend-java/pom.xml test
+python -B -m unittest discover -s worker-python -v
+```
+
+Java 覆盖 Spring 上下文、Mapper XML 注册、附件动态 SQL 展开、模拟确认与退回。Python 使用模拟通道验证乱序、失败、空领取、重放、发布异常。测试不启动数据库、消息代理或 GPU，不包含端到端压测。
+
+## 四、本地联调条件
+
+- 自备 PostgreSQL、Redis、RabbitMQ。先在测试库上配置 Java 数据源，运行 `mvn -f backend-java/pom.xml spring-boot:run`。Flyway 仅用于新库，不要直接对旧 Alembic 生产库执行。MinIO 默认关闭。
+- GPU Worker 需要 Linux、原 Python 后端的完整依赖及模型环境。在该环境安装 `pip install -r worker-python/requirements.txt`。将 BINAGENT_PY_BACKEND 指向含 app 和 tools 的原 backend 目录，DATABASE_URL 使用指向同一测试库的 SQLAlchemy PostgreSQL URL，配置 GENERATION_ENABLED、模型路径及 RABBITMQ_URL，再运行 `python worker-python/mq_worker.py`。前端仍使用原项目。
+- 单 Worker 独占工作目录。MQ 消息用于唤醒，实际按数据库 FIFO 领取，空闲每 3 秒检查一次。事件只取数据库终态，重复通知按任务 ID 合并。SSE 断线应重新查询状态。发布确认与数据库提交之间仍可能发生重投。Java 发布阶段单行锁会持有到确认或超时。
+- 尚需联调真实中间件、MinIO 与原 Worker 的附件互通、真实模型和前端。不要将原 Python 压测数字作为 Java 版本成绩。

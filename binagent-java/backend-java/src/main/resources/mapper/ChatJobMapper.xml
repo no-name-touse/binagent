@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.binagent.chat.ChatMappers$GenerationJobMapper">
+
+    <!--
+      CRITICAL: Predicates use literal 'queued' and 'processing' instead of #{...} parameters.
+      pgjdbc switches to server-side generic plans after prepareThreshold=5; parameterized status
+      predicates cannot prove partial-index eligibility and degrade to Seq Scan.
+    -->
+    <sql id="jobPositionSelect">
+        SELECT
+            j.id,
+            j.conversation_id,
+            j.status_message_id,
+            j.output_message_id,
+            j.status,
+            j.original_prompt,
+            j.aspect_ratio,
+            j.resolution,
+            j.generation_mode,
+            j.enhanced_prompt,
+            j.error_message,
+            j.updated_at,
+            CASE WHEN j.status = 'queued' THEN (
+                (SELECT COUNT(*) FROM generation_jobs ahead
+                 WHERE ahead.status = 'queued'
+                   AND (ahead.created_at, ahead.id) &lt; (j.created_at, j.id)) + 1
+            ) ELSE NULL END AS queue_position,
+            CASE WHEN j.status = 'queued' THEN (
+                (SELECT COUNT(*) FROM generation_jobs ahead
+                 WHERE ahead.status = 'queued'
+                   AND (ahead.created_at, ahead.id) &lt; (j.created_at, j.id))
+                +
+                (SELECT COUNT(*) FROM generation_jobs proc
+                 WHERE proc.status = 'processing')
+            ) ELSE NULL END AS jobs_ahead
+        FROM generation_jobs j
+    </sql>
+
+    <select id="selectByMessageIds" resultType="com.binagent.chat.ChatMappers$JobWithPosition">
+        <include refid="jobPositionSelect"/>
+        WHERE j.status_message_id IN
+        <foreach collection="messageIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        OR j.output_message_id IN
+        <foreach collection="messageIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectOwnedJobWithPosition" resultType="com.binagent.chat.ChatMappers$JobWithPosition">
+        <include refid="jobPositionSelect"/>
+        JOIN conversations c ON j.conversation_id = c.id
+        WHERE j.id = #{jobId} AND c.user_id = #{userId}
+    </select>
+
+</mapper>

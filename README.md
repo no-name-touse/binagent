@@ -1,5 +1,7 @@
 # BinAgent · 灵感画室
 
+**[Java 21 + Spring Boot 3 后端版本](binagent-java/README.md)**　[Windows 联调与排位查询压测](binagent-java/docs/windows-qa.md)　原版 Python 后端和 React 前端保留在本目录。
+
 三人协作的生图 Agent 工程。**邮箱验证注册并设置密码，之后使用密码登录；支持创作对话、图片历史和用户资料**。独立后台 worker 调用服务器 MiniMax H3 CLI，文字提交后排队生成，图片自动返回对话。H3 支持文生图和参考图编辑，可选 1K、2K、4K 和五种画面比例。后台可启用提示词增强、内容审核和 TrustMark 隐形水印。[配置说明](docs/generation-integration.md)。本地默认关闭生图和水印，可保存请求并显示“等待模型服务接入”。
 
 技术栈：React 19 + TypeScript + Vite；FastAPI + SQLAlchemy 2 + Alembic；SQLite / PostgreSQL。需要 **Node.js 24、Python 3.12 或 3.13**。本地运行不需要 GPU、模型权重或 Docker。
