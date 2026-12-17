@@ -1,6 +1,12 @@
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+.env
+.venv/
+backend-java/target/
 target/
 .idea/
 *.iml
 *.log
 .local/
-.env

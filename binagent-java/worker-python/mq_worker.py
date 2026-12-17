@@ -61,10 +61,7 @@ def serve(process, snapshot, stop):
 
 
 if __name__ == "__main__":
-    default = Path(__file__).resolve().parents[2] / "binagent/binagent-main/binagent-main/backend"
-    bundled = Path(__file__).resolve().parents[2] / "backend"
-    if (bundled / "app/config.py").is_file():
-        default = bundled
+    default = Path(__file__).resolve().parent
     root = Path(os.getenv("BINAGENT_PY_BACKEND", str(default))).resolve()
     if not (root / "app/config.py").is_file():
         raise SystemExit("Set BINAGENT_PY_BACKEND to the existing Python backend directory")

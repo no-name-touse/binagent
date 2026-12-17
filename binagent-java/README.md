@@ -1,6 +1,6 @@
 # BinAgent (Java + Python 双后端架构版)
 
-将原全栈 Python/FastAPI 版 BinAgent 重构为 **Spring Boot 3 (Java 21) 业务后端 + Python GPU Worker** 双后端架构，保留原有 React 前端契约与 PostgreSQL 队列性能优势，同时引入高并发工程组件（Redis Lua、Transactional Outbox + RabbitMQ、MinIO、SSE）。
+将原全栈 Python/FastAPI 版 BinAgent 重构为 **Spring Boot 3 (Java 21) 业务后端 + Python GPU Worker** 双后端架构，迁入 React 前端并接入任务 SSE与 PostgreSQL 队列性能优势，同时引入高并发工程组件（Redis Lua、Transactional Outbox + RabbitMQ、MinIO、SSE）。
 
 ---
 
@@ -8,6 +8,7 @@
 
 ```text
 binagent-java/
+├── frontend/                     # React 19 + TypeScript + Vite
 ├── compose.yaml                  # PostgreSQL 17 + Redis 7 + RabbitMQ 3 + MinIO
 ├── backend-java/                 # Spring Boot 3 + MyBatis-Plus + Flyway 业务后端
 │   ├── pom.xml
@@ -26,15 +27,15 @@ binagent-java/
 │           ├── chat/             # 会话、幂等防重、配额行锁、排位查询、图像预处理
 │           ├── mq/               # Transactional Outbox 发布器 + SSE 实时推送中心
 │           └── health/           # DB + Redis 就绪检查
-└── worker-python/                # 轻量 RabbitMQ 桥接层，复用原 MiniMax H3 / PE / 水印引擎
-    ├── generation_runtime.py  # 复用原项目依赖，持有 Linux 单例锁，返回实际领取的任务 ID
+└── worker-python/                # RabbitMQ 桥接、app/ 推理适配与 tools/ 工具
+    ├── generation_runtime.py  # 持有 Linux 单例锁，返回实际领取的任务 ID
     └── mq_worker.py
 ```
 
 **低耦合体现在哪？**
 1. **存储解耦**（`AttachmentStorage`）：通过 `@ConditionalOnProperty("binagent.minio.enabled")` 在 PostgreSQL `BYTEA` 和 MinIO 对象存储之间无缝切换，业务层 `ChatService` 不感知底层存储介质。
 2. **异步通知解耦**（`OutboxPublisher` + `JobSseRegistry`）：`ChatService` 只管在事务内写 `outbox_events`，不直接耦合 RabbitMQ 发送与异常重试逻辑。
-3. **推理完全隔离**（`worker-python/mq_worker.py`）：Java 端不碰任何 PyTorch/GPU 依赖；Python 端专注消费任务、管理 GPU 独占锁、PE 扩写、MiniMax H3 推理和 TrustMark 水印回读校验。
+3. **推理完全隔离**（`worker-python/mq_worker.py`）：Java 端不碰任何 PyTorch/GPU 依赖；Python 端专注消费任务、管理 GPU 独占锁、MiniMax H3 推理和 TrustMark 水印回读校验。
 
 ---
 
@@ -67,6 +68,9 @@ Java 覆盖 Spring 上下文、Mapper XML 注册、附件动态 SQL 展开、模
 ## 四、本地联调条件
 
 - 自备 PostgreSQL、Redis、RabbitMQ。先在测试库上配置 Java 数据源，运行 `mvn -f backend-java/pom.xml spring-boot:run`。Flyway 仅用于新库，不要直接对旧 Alembic 生产库执行。MinIO 默认关闭。
-- GPU Worker 需要 Linux、原 Python 后端的完整依赖及模型环境。在该环境安装 `pip install -r worker-python/requirements.txt`。将 BINAGENT_PY_BACKEND 指向含 app 和 tools 的原 backend 目录，DATABASE_URL 使用指向同一测试库的 SQLAlchemy PostgreSQL URL，配置 GENERATION_ENABLED、模型路径及 RABBITMQ_URL，再运行 `python worker-python/mq_worker.py`。前端仍使用原项目。
+- 前端在 frontend 目录执行 npm ci 和 npm run dev，打开 http://127.0.0.1:5173 。Vite 将 /api 代理到 Java 默认端口 8000。生产部署需同源反代 /api，关闭 SSE 响应缓冲。npm run build 生成 dist，npm test -- --run 执行回归测试。
+- 前端订阅 /api/generation/jobs/{id}/events 的 job 事件，终态触发任务和历史刷新。连接正常时每 15 秒更新排位，连接失败、浏览器不支持或活跃任务超过 3 个时每 2.5 秒轮询。
+- Worker 使用 Linux 和 Python 3.12，在独立环境执行 pip install -r worker-python/requirements.txt。默认加载本目录的 app 和 tools，无需原项目。设置 DATABASE_URL（postgresql+psycopg 连接 Java 同一库）、RABBITMQ_URL、GENERATION_ENABLED=true、H3_PYTHON、H3_REPO、H3_MODEL_DIR，并按 app/config.py 配置独立水印环境和绝对路径。启动 python worker-python/mq_worker.py。H3 模型和 GPU 运行环境需另备。附件使用默认数据库存储。
+- 本次不包含 PE 与离线评测。保持 PROMPT_PE_ENABLED=false；兼容旧版的 BINAGENT_PY_BACKEND 仅用于显式切换到完整外部 Python 后端。
 - 单 Worker 独占工作目录。MQ 消息用于唤醒，实际按数据库 FIFO 领取，空闲每 3 秒检查一次。事件只取数据库终态，重复通知按任务 ID 合并。SSE 断线应重新查询状态。发布确认与数据库提交之间仍可能发生重投。Java 发布阶段单行锁会持有到确认或超时。
 - 尚需联调真实中间件、MinIO 与原 Worker 的附件互通、真实模型和前端。不要将原 Python 压测数字作为 Java 版本成绩。

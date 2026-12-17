@@ -68,3 +68,5 @@ for turn in range(2):
   finally:
    if not indexed:
     for sql in ddl:q(sql.replace('CREATE INDEX ','CREATE INDEX IF NOT EXISTS '))
+
+

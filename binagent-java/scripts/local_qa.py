@@ -67,3 +67,5 @@ with s.get(joburl+'/events',stream=True,timeout=12) as stream:
  assert jid.encode() in tail and b'failed' in tail
 conn.close()
 print("PASS")
+
+

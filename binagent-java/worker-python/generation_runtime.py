@@ -13,10 +13,8 @@ from app.chat.image_context import load_job_images
 from app.chat.pipeline import lock_job, publish_result, set_job_state
 from app.config import Settings
 from app.db import build_engine, transaction
-from app.generation.edit_prompt import enhance as enhance_edit
 from app.generation.h3 import GenerationFailure, generate
 from app.generation.options import dimensions
-from app.generation.prompt_pe import enhance
 from app.generation.resident import ResidentFast, gpu_idle
 from app.generation.watermark import apply_watermark
 from app.models import GenerationJob
@@ -107,6 +105,8 @@ def run_one(engine, settings, stop, *, resident=None):
         moderator = ContentModerator(settings) if settings.moderation_enabled else None
         candidate = prompt
         if settings.prompt_pe_enabled:
+            from app.generation.edit_prompt import enhance as enhance_edit
+            from app.generation.prompt_pe import enhance
             try:
                 if references:
                     edit_kwargs = {"requirements": requirements} if requirements else {}

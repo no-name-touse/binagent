@@ -31,3 +31,4 @@ data=json.load(open('bench-results.json'))
 for flag in [False,True]:
  rows=[r for r in data if r['indexed']==flag]
  print(flag,sorted(sum([r['ms'] for r in rows],[]))[1139],1200/sum(600/r['rps'] for r in rows))
+
